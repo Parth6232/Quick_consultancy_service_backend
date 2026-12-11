@@ -9,7 +9,7 @@ const {
     addComment,
 } = require('../controllers/blogController')
 
-const { protect, optionalAuth, adminOnly } = require('../middleware/auth')
+const { protect, optionalAuth, requirePermission } = require('../middleware/auth')
 const { uploadBlogImage } = require('../middleware/upload')
 
 const router = express.Router()
@@ -18,10 +18,10 @@ const router = express.Router()
 router.get('/', optionalAuth, getAllBlogs)
 router.get('/:id', optionalAuth, getBlogById)
 
-// Admin only
-router.post('/', protect, adminOnly, uploadBlogImage, createBlog)
-router.patch('/:id', protect, adminOnly, uploadBlogImage, updateBlog)
-router.delete('/:id', protect, adminOnly, deleteBlog)
+// Admin ya permission-wala staff
+router.post('/', protect, requirePermission('blog', 'create'), uploadBlogImage, createBlog)
+router.patch('/:id', protect, requirePermission('blog', 'edit'), uploadBlogImage, updateBlog)
+router.delete('/:id', protect, requirePermission('blog', 'delete'), deleteBlog)
 
 // Logged-in users (admin bhi)
 router.post('/:id/like', protect, likeBlog) // toggle: like / unlike

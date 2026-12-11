@@ -3,6 +3,7 @@ const {
     uploadManyToCloudinary,
     deleteManyFromCloudinary,
 } = require('../utils/cloudinaryUpload')
+const { logActivity, diffFields } = require('../utils/activityLogger')
 
 // "existingImages" jaisi field JSON string me aati hai, usko safe tareeke se array banata hai
 const parseList = (value) => {
@@ -70,6 +71,10 @@ const createPortfolio = async (req, res) => {
             videos,
             image: images[0] || '',
         })
+        await logActivity(req, {
+            module: 'portfolio', action: 'create', targetId: item._id, targetTitle: item.title,
+            note: `${images.length} image(s), ${videos.length} video(s)`,
+        })
         res.status(201).json(item)
     } catch (err) {
         res.status(500).json({ message: err.message })
@@ -86,6 +91,7 @@ const updatePortfolio = async (req, res) => {
     try {
         const item = await Portfolio.findById(req.params.id)
         if (!item) return res.status(404).json({ message: 'Project not found' })
+        const before = item.toObject() // activity log me "kya badla" dikhane ke liye
 
         const imageOrder = parseOrder(req.body.imageOrder)
         if (imageOrder === null) {
@@ -147,6 +153,15 @@ const updatePortfolio = async (req, res) => {
         await item.save()
         await deleteManyFromCloudinary([...removedImages, ...removedVideos])
 
+        const changes = diffFields(before, item.toObject(), ['title', 'description', 'link', 'category', 'client'], ['description'])
+        if (currentImages.length !== finalImages.length || currentImages.some((u, i) => u !== finalImages[i])) {
+            changes.images = { from: `${currentImages.length} image(s)`, to: `${finalImages.length} image(s)` }
+        }
+        if (before.videos.length !== item.videos.length || before.videos.some((u, i) => u !== item.videos[i])) {
+            changes.videos = { from: `${before.videos.length} video(s)`, to: `${item.videos.length} video(s)` }
+        }
+        await logActivity(req, { module: 'portfolio', action: 'update', targetId: item._id, targetTitle: item.title, changes })
+
         res.json(item)
     } catch (err) {
         res.status(500).json({ message: err.message })
@@ -160,9 +175,11 @@ const deletePortfolio = async (req, res) => {
         if (!item) return res.status(404).json({ message: 'Project not found' })
 
         const allImages = new Set([...item.images, ...(item.image ? [item.image] : [])])
+        const deletedTitle = item.title
         await deleteManyFromCloudinary([...allImages, ...item.videos])
         await item.deleteOne()
 
+        await logActivity(req, { module: 'portfolio', action: 'delete', targetId: req.params.id, targetTitle: deletedTitle })
         res.json({ message: 'Project deleted' })
     } catch (err) {
         res.status(500).json({ message: err.message })

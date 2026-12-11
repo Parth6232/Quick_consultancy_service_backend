@@ -1,6 +1,7 @@
 const mongoose = require('mongoose')
 const BlogPost = require('../models/BlogPost')
 const { uploadToCloudinary, deleteFromCloudinary } = require('../utils/cloudinaryUpload')
+const { logActivity, diffFields } = require('../utils/activityLogger')
 
 // Like ke liye user ki pehchaan: normal user = uska id, admin = "admin"
 // (admin ke token me id nahi hota, aur admin sirf ek hi hai)
@@ -57,6 +58,7 @@ const createBlog = async (req, res) => {
         if (req.file) image = await uploadToCloudinary(req.file, 'blog')
 
         const blog = await BlogPost.create({ title, content, image, author })
+        await logActivity(req, { module: 'blog', action: 'create', targetId: blog._id, targetTitle: blog.title })
         res.status(201).json(blog)
     } catch (err) {
         res.status(500).json({ message: err.message })
@@ -69,6 +71,7 @@ const updateBlog = async (req, res) => {
     try {
         const blog = await BlogPost.findById(req.params.id)
         if (!blog) return res.status(404).json({ message: 'Blog not found' })
+        const before = blog.toObject() // activity log me "kya badla" dikhane ke liye
 
         const { title, content, author, removeImage } = req.body
         if (title !== undefined) blog.title = title
@@ -85,6 +88,10 @@ const updateBlog = async (req, res) => {
         }
 
         await blog.save()
+        await logActivity(req, {
+            module: 'blog', action: 'update', targetId: blog._id, targetTitle: blog.title,
+            changes: diffFields(before, blog.toObject(), ['title', 'author', 'content', 'image'], ['content']),
+        })
         res.json(blog)
     } catch (err) {
         res.status(500).json({ message: err.message })
@@ -97,8 +104,10 @@ const deleteBlog = async (req, res) => {
         const blog = await BlogPost.findById(req.params.id)
         if (!blog) return res.status(404).json({ message: 'Blog not found' })
 
+        const deletedTitle = blog.title
         await deleteFromCloudinary(blog.image)
         await blog.deleteOne()
+        await logActivity(req, { module: 'blog', action: 'delete', targetId: req.params.id, targetTitle: deletedTitle })
         res.json({ message: 'Blog deleted' })
     } catch (err) {
         res.status(500).json({ message: err.message })

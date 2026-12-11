@@ -1,5 +1,6 @@
 const Job = require('../models/Job')
 const { uploadToCloudinary, deleteFromCloudinary } = require('../utils/cloudinaryUpload')
+const { logActivity, diffFields } = require('../utils/activityLogger')
 
 // "skills" array ya comma-separated string, dono accept karta hai
 const parseSkills = (value) => {
@@ -58,6 +59,7 @@ const createJob = async (req, res) => {
                 skills: parseSkills(skills),
                 coverImage,
             })
+            await logActivity(req, { module: 'jobs', action: 'create', targetId: job._id, targetTitle: job.title })
             res.status(201).json(job)
         } catch (err) {
             await deleteFromCloudinary(coverImage) // job save na hui to uploaded image hata do
@@ -75,6 +77,7 @@ const updateJob = async (req, res) => {
     try {
         const job = await Job.findById(req.params.id)
         if (!job) return res.status(404).json({ message: 'Job not found' })
+        const before = job.toObject() // activity log me "kya badla" dikhane ke liye
 
         const fields = ['title', 'department', 'location', 'jobType', 'experience', 'salary', 'description', 'isActive']
         fields.forEach((f) => {
@@ -103,6 +106,15 @@ const updateJob = async (req, res) => {
         // save ho gaya, ab purani image Cloudinary se hata sakte hain
         if (oldImage && oldImage !== job.coverImage) await deleteFromCloudinary(oldImage)
 
+        await logActivity(req, {
+            module: 'jobs', action: 'update', targetId: job._id, targetTitle: job.title,
+            changes: diffFields(
+                before, job.toObject(),
+                ['title', 'department', 'location', 'jobType', 'experience', 'salary', 'description', 'skills', 'coverImage', 'isActive'],
+                ['description']
+            ),
+        })
+
         res.json(job)
     } catch (err) {
         res.status(500).json({ message: err.message })
@@ -117,9 +129,11 @@ const deleteJob = async (req, res) => {
         if (!job) return res.status(404).json({ message: 'Job not found' })
 
         const image = job.coverImage
+        const deletedTitle = job.title
         await job.deleteOne()
         await deleteFromCloudinary(image) // job ki cover image Cloudinary se bhi hatao
 
+        await logActivity(req, { module: 'jobs', action: 'delete', targetId: req.params.id, targetTitle: deletedTitle })
         res.json({ message: 'Job deleted' })
     } catch (err) {
         res.status(500).json({ message: err.message })

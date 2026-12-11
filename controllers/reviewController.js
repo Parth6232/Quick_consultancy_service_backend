@@ -1,4 +1,5 @@
 const Review = require('../models/Review')
+const { logActivity } = require('../utils/activityLogger')
 
 // GET /api/reviews?page=1&limit=6   (public)
 // Response: { reviews, total, average, breakdown: {1..5}, page, pages }
@@ -61,6 +62,12 @@ const deleteReview = async (req, res) => {
   try {
     const review = await Review.findByIdAndDelete(req.params.id)
     if (!review) return res.status(404).json({ message: 'Review not found' })
+    await logActivity(req, {
+      module: 'reviews',
+      action: 'delete',
+      targetId: req.params.id,
+      targetTitle: `${review.name}: ${String(review.quote || '').slice(0, 80)}`,
+    })
     res.json({ message: 'Review deleted', id: req.params.id })
   } catch (err) {
     res.status(500).json({ message: err.message })

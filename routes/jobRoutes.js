@@ -2,21 +2,27 @@ const express = require('express')
 const {
     getActiveJobs, getAllJobsAdmin, getJobById, createJob, updateJob, deleteJob,
 } = require('../controllers/jobController')
-const { protect, adminOnly } = require('../middleware/auth')
+const { protect, requirePermission, requireAnyPermission } = require('../middleware/auth')
 const { uploadJobImage } = require('../middleware/upload')
 
 const router = express.Router()
 
 // Admin (ye '/:id' se PEHLE rakhna zaroori hai, warna "admin" ko id samjhega)
-router.get('/admin/all', protect, adminOnly, getAllJobsAdmin)
+// (jobs ya applications me se koi bhi permission ho to staff ko closed jobs ki list milegi — applications filter ke liye bhi chahiye)
+router.get(
+    '/admin/all',
+    protect,
+    requireAnyPermission(['jobs', 'create'], ['jobs', 'edit'], ['jobs', 'delete'], ['applications', 'view']),
+    getAllJobsAdmin
+)
 
 // Public
 router.get('/', getActiveJobs)
 router.get('/:id', getJobById)
 
-// Admin only (cover image: form field "coverImage")
-router.post('/', protect, adminOnly, uploadJobImage, createJob)
-router.patch('/:id', protect, adminOnly, uploadJobImage, updateJob)
-router.delete('/:id', protect, adminOnly, deleteJob)
+// Admin ya permission-wala staff (cover image: form field "coverImage")
+router.post('/', protect, requirePermission('jobs', 'create'), uploadJobImage, createJob)
+router.patch('/:id', protect, requirePermission('jobs', 'edit'), uploadJobImage, updateJob)
+router.delete('/:id', protect, requirePermission('jobs', 'delete'), deleteJob)
 
 module.exports = router

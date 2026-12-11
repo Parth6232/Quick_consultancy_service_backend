@@ -1,6 +1,7 @@
 const Application = require('../models/Application')
 const Job = require('../models/Job')
 const { uploadRawToCloudinary, deleteFromCloudinary } = require('../utils/cloudinaryUpload')
+const { logActivity } = require('../utils/activityLogger')
 
 const STATUSES = ['New', 'Reviewed', 'Shortlisted', 'Rejected', 'Hired']
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -86,12 +87,22 @@ const updateApplicationStatus = async (req, res) => {
         if (!STATUSES.includes(status)) {
             return res.status(400).json({ message: `Status in me se ek ho: ${STATUSES.join(', ')}` })
         }
-        const application = await Application.findByIdAndUpdate(
-            req.params.id,
-            { status },
-            { new: true }
-        )
+        const application = await Application.findById(req.params.id)
         if (!application) return res.status(404).json({ message: 'Application not found' })
+
+        const previous = application.status
+        application.status = status
+        await application.save()
+
+        if (previous !== status) {
+            await logActivity(req, {
+                module: 'applications',
+                action: 'status_change',
+                targetId: application._id,
+                targetTitle: `${application.name} — ${application.jobTitle}`,
+                changes: { status: { from: previous, to: status } },
+            })
+        }
         res.json(application)
     } catch (err) {
         res.status(500).json({ message: err.message })
@@ -103,8 +114,10 @@ const deleteApplication = async (req, res) => {
     try {
         const application = await Application.findById(req.params.id)
         if (!application) return res.status(404).json({ message: 'Application not found' })
+        const deletedTitle = `${application.name} — ${application.jobTitle}`
         await deleteFromCloudinary(application.resume)
         await application.deleteOne()
+        await logActivity(req, { module: 'applications', action: 'delete', targetId: req.params.id, targetTitle: deletedTitle })
         res.json({ message: 'Application deleted' })
     } catch (err) {
         res.status(500).json({ message: err.message })
